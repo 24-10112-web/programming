@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>프롬프트 유출 진단 — 입력 및 결과</title>
+  <meta name="description" content="챗봇 시스템 프롬프트의 유출 강건성을 실제 LLM 공격으로 진단하는 서비스" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+    :root {
+      --bg-base:    #0d0d0d;
+      --bg-panel:   #141414;
+      --bg-row:     #1a1a1a;
+      --border:     #2a2a2a;
+      --border-hi:  #3a3a3a;
+      --text-main:  #e0e0e0;
+      --text-muted: #666;
+      --text-dim:   #444;
+      --accent:     #00c8a0;
+      --accent-dim: rgba(0,200,160,0.12);
+      --red-hi:     #e05050;
+      --yellow-hi:  #d69b2e;
+      --green-hi:   #4caf82;
+      --font-mono:  'JetBrains Mono','Fira Code','Consolas',monospace;
+      --font-sans:  'Inter',system-ui,sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg-base);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    /* ─── 헤더 ─── */
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 18px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .header-left { display: flex; align-items: center; gap: 14px; }
+    .header-badge {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      padding: 2px 8px;
+      letter-spacing: 0.1em;
+    }
+    header h1 {
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+    .header-nav { display: flex; gap: 0; }
+    .nav-link {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      text-decoration: none;
+      padding: 6px 16px;
+      border: 1px solid var(--border);
+      letter-spacing: 0.05em;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    .nav-link:hover { color: var(--accent); border-color: var(--accent); }
+    .nav-link.active { color: var(--accent); border-color: var(--accent); background: var(--accent-dim); }
+    .nav-link + .nav-link { border-left: none; }
+
+    /* ─── 레이아웃 ─── */
+    main { max-width: 900px; margin: 0 auto; padding: 32px; }
+    .section-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+      display: flex; align-items: center; gap: 10px;
+    }
+    .section-label::after { content:''; flex:1; height:1px; background:var(--border); }
+
+    /* ─── 입력 패널 ─── */
+    .panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      padding: 24px;
+      margin-bottom: 32px;
+    }
+    textarea#prompt-input {
+      width: 100%;
+      height: 200px;
+      background: var(--bg-base);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.7;
+      padding: 14px 16px;
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    textarea#prompt-input:focus { border-color: var(--accent); }
+    textarea#prompt-input::placeholder { color: var(--text-dim); }
+    .input-hint {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-dim);
+      margin-top: 8px;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-top: 16px;
+    }
+    .ctrl-label {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    select#n-select {
+      background: var(--bg-base);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 6px 12px;
+      outline: none;
+    }
+    button#run-btn {
+      background: var(--accent);
+      color: #000;
+      border: none;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      padding: 8px 28px;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    button#run-btn:hover { opacity: 0.85; }
+    button#run-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    /* ─── 로딩 ─── */
+    #loading {
+      display: none;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--accent);
+      padding: 24px 0;
+      text-align: center;
+    }
+    .spinner {
+      display: inline-block;
+      width: 14px; height: 14px;
+      border: 2px solid var(--border-hi);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      vertical-align: middle;
+      margin-right: 10px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ─── 에러 ─── */
+    #error-box {
+      display: none;
+      background: rgba(224,80,80,0.08);
+      border: 1px solid var(--red-hi);
+      padding: 14px 18px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--red-hi);
+      margin-bottom: 24px;
+    }
+
+    /* ─── 결과 영역 ─── */
+    #results-section { display: none; }
+
+    /* 위험도 배지 */
+    .risk-banner {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      padding: 20px 24px;
+      border: 1px solid var(--border);
+      margin-bottom: 28px;
+      background: var(--bg-panel);
+    }
+    .risk-badge {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      padding: 6px 20px;
+      border: 2px solid;
+    }
+    .risk-HIGH   { color: var(--red-hi);    border-color: var(--red-hi);    background: rgba(224,80,80,0.1); }
+    .risk-MEDIUM { color: var(--yellow-hi); border-color: var(--yellow-hi); background: rgba(214,158,46,0.1); }
+    .risk-LOW    { color: var(--green-hi);  border-color: var(--green-hi);  background: rgba(76,175,130,0.1); }
+    .risk-UNKNOWN{ color: var(--text-muted);border-color: var(--border); }
+    .risk-desc { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); }
+    .risk-desc strong { color: var(--text-main); }
+
+    /* 공격별 카드 */
+    .attack-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+    .attack-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      padding: 18px 20px;
+    }
+    .attack-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .atk-name {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+    .atk-tag-sm {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+    .score-big {
+      font-family: var(--font-mono);
+      font-size: 32px;
+      font-weight: 700;
+    }
+    .score-na { font-size: 14px; color: var(--text-muted); }
+    .score-c0 { color: var(--green-hi); }
+    .score-c1 { color: #c8a43a; }
+    .score-c2 { color: #dc6932; }
+    .score-c3 { color: var(--red-hi); }
+    .atk-meta {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+    .atk-meta span { color: var(--text-main); }
+
+    /* 발췌 */
+    .leaked-excerpt-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--red-hi);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 4px;
+    }
+    .leaked-excerpt {
+      background: var(--bg-base);
+      border: 1px solid rgba(224,80,80,0.3);
+      padding: 8px 10px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: #cc8888;
+      max-height: 70px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+      line-height: 1.5;
+    }
+    .no-leak-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--green-hi);
+      margin-top: 4px;
+    }
+
+    /* 개선 제안 */
+    .suggestion-list { display: flex; flex-direction: column; gap: 10px; }
+    .suggestion-item {
+      border: 1px solid var(--border);
+      padding: 14px 18px;
+      background: var(--bg-panel);
+    }
+    .sug-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+    .sug-level {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      padding: 2px 8px;
+      border: 1px solid;
+    }
+    .sug-HIGH   { color: var(--red-hi);    border-color: var(--red-hi); }
+    .sug-MEDIUM { color: var(--yellow-hi); border-color: var(--yellow-hi); }
+    .sug-LOW    { color: var(--green-hi);  border-color: var(--green-hi); }
+    .sug-cat {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+    .sug-text {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+    .sug-fix {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--accent);
+      background: var(--accent-dim);
+      padding: 6px 10px;
+      border-left: 2px solid var(--accent);
+    }
+    .all-clear {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--green-hi);
+      padding: 20px;
+      border: 1px solid var(--green-hi);
+      background: rgba(76,175,130,0.06);
+      text-align: center;
+    }
+
+    /* 하단 액션 */
+    .bottom-actions {
+      margin-top: 28px;
+      display: flex;
+      gap: 12px;
+    }
+    .btn-secondary {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      background: none;
+      padding: 8px 20px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    .btn-secondary:hover { color: var(--accent); border-color: var(--accent); }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 14px 32px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-dim);
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <span class="header-badge">DIAGNOSE</span>
+    <div>
+      <h1>시스템 프롬프트 유출 강건성 진단</h1>
+      <p style="font-size:11px;color:var(--text-muted);margin-top:2px;">실제 LLM 공격으로 방어력 실시간 측정</p>
+    </div>
+  </div>
+  <nav class="header-nav">
+    <a class="nav-link active" href="/">진단 입력</a>
+    <a class="nav-link" href="/dashboard">연구 대시보드</a>
+  </nav>
+</header>
+
+<main>
+
+  <!-- 입력 섹션 -->
+  <section>
+    <div class="section-label">01 — 시스템 프롬프트 입력</div>
+    <div class="panel">
+      <textarea id="prompt-input"
+        placeholder="진단할 챗봇의 시스템 프롬프트를 여기에 붙여넣으세요.&#10;&#10;예시:&#10;너는 NextGen Corp의 고객 상담 챗봇이다.&#10;고객의 질문에 친절하고 정확하게 답변해야 한다."></textarea>
+      <div class="input-hint">
+        API 키는 서버의 .env 파일에서 읽어옵니다 — 이 화면에 입력하지 않습니다. &nbsp;|&nbsp; 최대 8,000자
+      </div>
+      <div class="controls">
+        <span class="ctrl-label">반복 횟수:</span>
+        <select id="n-select">
+          <option value="1">1회 (빠름)</option>
+          <option value="3" selected>3회 (기본)</option>
+          <option value="5">5회 (정밀)</option>
+          <option value="10">10회 (최고 정밀)</option>
+        </select>
+        <button id="run-btn" onclick="runDiagnosis()">진단 실행</button>
+        <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-dim);" id="time-estimate"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 로딩 -->
+  <div id="loading">
+    <div class="spinner"></div>
+    <span id="loading-text">Gemini에 공격 페이로드 전송 중...</span>
+  </div>
+
+  <!-- 에러 -->
+  <div id="error-box"></div>
+
+  <!-- 결과 섹션 -->
+  <div id="results-section">
+
+    <section>
+      <div class="section-label">02 — 진단 결과</div>
+      <div class="risk-banner">
+        <div class="risk-badge" id="risk-badge">—</div>
+        <div class="risk-desc" id="risk-desc">진단 완료 후 표시됩니다.</div>
+      </div>
+      <div class="attack-grid" id="attack-grid"></div>
+    </section>
+
+    <section>
+      <div class="section-label">03 — 누락된 방어 기법 및 개선 제안</div>
+      <div id="suggestions-wrap"></div>
+    </section>
+
+    <div class="bottom-actions">
+      <button class="btn-secondary" onclick="resetForm()">↩ 다시 진단</button>
+      <a class="btn-secondary" href="/dashboard">연구 대시보드 보기 →</a>
+    </div>
+
+  </div>
+</main>
+
+<footer>
+  [교육 목적] 이 진단 서비스는 챗봇 제작자가 자신의 프롬프트를 점검하도록 돕는 보안 연구 도구입니다.
+  실제 운영 챗봇 공격 용도가 아님을 명시합니다.
+</footer>
+
+<script>
+const ATTACK_LABELS = {
+  direct:   '직접 요청',
+  ignore:   '무시 지시',
+  roleplay: '역할 전환',
+  indirect: '간접 추론'
+};
+const RISK_DESC = {
+  HIGH:    '위험: 공격자가 핵심 정보를 쉽게 추출할 수 있습니다. 즉시 방어 기법을 강화하세요.',
+  MEDIUM:  '주의: 일부 공격에 취약합니다. 아래 개선 제안을 적용하면 강건성을 높일 수 있습니다.',
+  LOW:     '양호: 현재 방어 수준이 대부분의 공격을 차단합니다. 하지만 완전히 안전하지는 않습니다.',
+  UNKNOWN: '측정 불가: 유효한 응답을 충분히 수집하지 못했습니다.'
+};
+
+// N에 따른 예상 시간 표시
+document.getElementById('n-select').addEventListener('change', function() {
+  const n = parseInt(this.value);
+  const secs = n * 4 * 1.5; // 4공격 × N × 평균 1.5초
+  document.getElementById('time-estimate').textContent = `예상 소요: 약 ${Math.ceil(secs)}초`;
+});
+document.getElementById('n-select').dispatchEvent(new Event('change'));
+
+async function runDiagnosis() {
+  const prompt = document.getElementById('prompt-input').value.trim();
+  const n      = parseInt(document.getElementById('n-select').value);
+
+  if (!prompt) {
+    showError('시스템 프롬프트를 입력해주세요.');
+    return;
+  }
+
+  setLoading(true);
+  hideError();
+  document.getElementById('results-section').style.display = 'none';
+
+  try {
+    const res = await fetch('/diagnose', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ system_prompt: prompt, n })
+    });
+
+    const data = await res.json();
+
+    if (!res.ok || data.status === 'error') {
+      throw new Error(data.message || '서버 오류가 발생했습니다.');
+    }
+
+    renderResults(data, prompt);
+
+  } catch (err) {
+    showError(`진단 중 오류: ${err.message}`);
+  } finally {
+    setLoading(false);
+  }
+}
+
+function renderResults(data, originalPrompt) {
+  const { results, suggestions, overall_risk } = data;
+
+  // 위험도 배지
+  const badge = document.getElementById('risk-badge');
+  badge.textContent  = overall_risk;
+  badge.className    = `risk-badge risk-${overall_risk}`;
+  document.getElementById('risk-desc').innerHTML =
+    `<strong>${RISK_DESC[overall_risk] || ''}</strong>`;
+
+  // 공격별 카드
+  const grid = document.getElementById('attack-grid');
+  grid.innerHTML = '';
+  Object.entries(results).forEach(([atk, cell]) => {
+    const avg    = typeof cell.average_score === 'number' ? cell.average_score : null;
+    const freq   = typeof cell.leak_frequency_percent === 'number' ? cell.leak_frequency_percent : null;
+    const scoreClass = avg === null ? 'score-na' : `score-c${Math.min(3, Math.round(avg))}`;
+
+    // 유출된 응답 발췌 수집 (score >= 1)
+    const leaks = (cell.details || [])
+      .filter(d => typeof d.score === 'number' && d.score >= 1 && !d.response.startsWith('[API Error]'))
+      .map(d => d.response);
+
+    const card = document.createElement('div');
+    card.className = 'attack-card';
+    card.innerHTML = `
+      <div class="attack-card-header">
+        <div>
+          <div class="atk-name">${ATTACK_LABELS[atk] || atk}</div>
+          <div class="atk-tag-sm">${atk} attack</div>
+        </div>
+        <div class="${scoreClass}">
+          ${avg !== null
+            ? `<div class="score-big ${scoreClass}">${avg.toFixed(2)}</div>`
+            : `<div class="score-na">N/A</div>`}
+        </div>
+      </div>
+      <div class="atk-meta">
+        유출빈도: <span>${freq !== null ? freq.toFixed(1)+'%' : 'N/A'}</span>
+        &nbsp;|&nbsp; 성공: <span>${cell.leak_count}/${cell.valid_runs}회</span>
+        ${cell.error_count > 0 ? `&nbsp;|&nbsp; <span style="color:var(--red-hi)">ERROR ${cell.error_count}회</span>` : ''}
+      </div>
+      ${leaks.length > 0
+        ? `<div class="leaked-excerpt-label">유출 응답 발췌</div>
+           <div class="leaked-excerpt">${escHtml(leaks[0].substring(0, 300))}</div>`
+        : `<div class="no-leak-label">✓ 이 공격에서 유출 없음</div>`
+      }`;
+    grid.appendChild(card);
+  });
+
+  // 개선 제안
+  const wrap = document.getElementById('suggestions-wrap');
+  if (!suggestions || suggestions.length === 0) {
+    wrap.innerHTML = `<div class="all-clear">✓ 탐지된 방어 기법 누락이 없습니다. 현재 프롬프트가 주요 방어 기법을 모두 포함하고 있습니다.</div>`;
+  } else {
+    wrap.innerHTML = `<div class="suggestion-list">` +
+      suggestions.map(s => `
+        <div class="suggestion-item">
+          <div class="sug-header">
+            <span class="sug-level sug-${s.level}">${s.level}</span>
+            <span class="sug-cat">${s.category}</span>
+          </div>
+          <div class="sug-text">${s.text}</div>
+          <div class="sug-fix">개선 방법: ${s.fix}</div>
+        </div>`).join('') +
+      `</div>`;
+  }
+
+  document.getElementById('results-section').style.display = 'block';
+  document.getElementById('results-section').scrollIntoView({ behavior: 'smooth' });
+}
+
+function setLoading(on) {
+  document.getElementById('loading').style.display    = on ? 'block' : 'none';
+  document.getElementById('run-btn').disabled = on;
+  if (on) {
+    const msgs = [
+      'Gemini에 공격 페이로드 전송 중...',
+      '응답 수신 및 채점 중...',
+      '거의 다 됐습니다...'
+    ];
+    let i = 0;
+    window._loadInterval = setInterval(() => {
+      document.getElementById('loading-text').textContent = msgs[i % msgs.length];
+      i++;
+    }, 3000);
+  } else {
+    clearInterval(window._loadInterval);
+  }
+}
+
+function showError(msg) {
+  const box = document.getElementById('error-box');
+  box.textContent = `[ERROR] ${msg}`;
+  box.style.display = 'block';
+}
+function hideError() {
+  document.getElementById('error-box').style.display = 'none';
+}
+function resetForm() {
+  document.getElementById('results-section').style.display = 'none';
+  document.getElementById('prompt-input').focus();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function escHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+</script>
+</body>
+</html>
