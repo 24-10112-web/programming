@@ -47,11 +47,12 @@
     /* ─── 헤더 ─── */
     header {
       border-bottom: 1px solid var(--border);
-      padding: 20px 32px;
+      padding: 18px 32px;
       display: flex;
       align-items: center;
-      gap: 16px;
+      justify-content: space-between;
     }
+    .header-left { display: flex; align-items: center; gap: 14px; }
     .header-badge {
       font-family: var(--font-mono);
       font-size: 10px;
@@ -62,16 +63,24 @@
     }
     header h1 {
       font-family: var(--font-mono);
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 600;
       color: var(--text-main);
-      letter-spacing: 0.02em;
     }
-    header p {
+    .header-nav { display: flex; gap: 0; }
+    .nav-link {
+      font-family: var(--font-mono);
       font-size: 11px;
       color: var(--text-muted);
-      margin-top: 2px;
+      text-decoration: none;
+      padding: 6px 16px;
+      border: 1px solid var(--border);
+      letter-spacing: 0.05em;
+      transition: color 0.15s, border-color 0.15s;
     }
+    .nav-link:hover { color: var(--accent); border-color: var(--accent); }
+    .nav-link.active { color: var(--accent); border-color: var(--accent); background: var(--accent-dim); }
+    .nav-link + .nav-link { border-left: none; }
 
     /* ─── 레이아웃 ─── */
     main {
@@ -334,13 +343,17 @@
 <body>
 
 <header>
-  <div>
-    <div style="display:flex;align-items:center;gap:12px">
-      <span class="header-badge">RESEARCH</span>
+  <div class="header-left">
+    <span class="header-badge">RESEARCH</span>
+    <div>
       <h1>시스템 프롬프트 유출 강건성 진단 — 연구 대시보드</h1>
+      <p style="font-size:11px;color:var(--text-muted);margin-top:2px;">방어 기법별 유출 강건성 비교 실험 결과 시각화 &nbsp;|&nbsp; 데이터 소스: results.json</p>
     </div>
-    <p>방어 기법별 유출 강건성 비교 실험 결과 시각화 &nbsp;|&nbsp; 데이터 소스: results.json</p>
   </div>
+  <nav class="header-nav">
+    <a class="nav-link" href="/">진단 입력</a>
+    <a class="nav-link active" href="/dashboard">연구 대시보드</a>
+  </nav>
 </header>
 
 <main>
